@@ -8,6 +8,9 @@
 #
 # Secretos de la organizacion que usa el despliegue: SWARM_HOST (IP publica del manager) y SWARM_SSH_KEY
 # (contenido de labsuser.pem del Learner Lab). Si faltan, la etapa 3 se omite con una advertencia.
+#
+# Cuenta por integrante: Run workflow en main -> integrante despliega en el cluster de SU Learner Lab, con los
+# secretos SWARM_HOST_<NOMBRE> y SWARM_SSH_KEY_<NOMBRE> (lucas y los push a main usan los de siempre).
 # =====================================================================================================
 name: CI/CD ms-ordenes
 
@@ -17,6 +20,12 @@ on:
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
+    inputs:
+      integrante:
+        description: "Cluster de que cuenta de AWS (Learner Lab) se actualiza al correr en main"
+        type: choice
+        options: [lucas, nicolas, brandon]
+        default: lucas
 
 env:
   SERVICIO: ms-ordenes
@@ -123,15 +132,17 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
-      SWARM_HOST: ${{ secrets.SWARM_HOST }}
-      SWARM_SSH_KEY: ${{ secrets.SWARM_SSH_KEY }}
+      # Secretos del cluster de la cuenta elegida: sin sufijo para lucas (o un push), _NICOLAS o _BRANDON
+      SWARM_HOST: ${{ secrets[format('SWARM_HOST{0}', inputs.integrante != 'lucas' && inputs.integrante && format('_{0}', inputs.integrante) || '')] }}
+      SWARM_SSH_KEY: ${{ secrets[format('SWARM_SSH_KEY{0}', inputs.integrante != 'lucas' && inputs.integrante && format('_{0}', inputs.integrante) || '')] }}
+      INTEGRANTE: ${{ inputs.integrante || 'lucas' }}
       IMAGEN: ${{ needs.imagen.outputs.imagen }}
     steps:
       - name: Revisar que el cluster este configurado
         id: cluster
         run: |
           if [ -z "$SWARM_HOST" ] || [ -z "$SWARM_SSH_KEY" ]; then
-            echo "::warning::Faltan los secretos SWARM_HOST o SWARM_SSH_KEY en la organizacion: se omite el despliegue."
+            echo "::warning::Faltan los secretos SWARM_HOST o SWARM_SSH_KEY de la cuenta de ${INTEGRANTE} en la organizacion: se omite el despliegue."
             echo "listo=false" >> "$GITHUB_OUTPUT"
           else
             echo "listo=true" >> "$GITHUB_OUTPUT"
@@ -166,7 +177,7 @@ jobs:
           for intento in $(seq 1 24); do
             if RESPUESTA=$(curl -fsS "$URL"); then
               echo "$URL -> $RESPUESTA"
-              echo "### ${SERVICIO} desplegado: \`${URL}\` responde \`${RESPUESTA}\`" >> "$GITHUB_STEP_SUMMARY"
+              echo "### ${SERVICIO} desplegado en el cluster de ${INTEGRANTE}: \`${URL}\` responde \`${RESPUESTA}\`" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             echo "Intento $intento: todavia no responde, reintento en 5 s ..."
